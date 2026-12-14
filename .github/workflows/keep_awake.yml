@@ -1,0 +1,11 @@
+name: Keep SN Voice Hisab awake
+on:
+  schedule:
+    - cron: "0 */4 * * *"   # har 4 ghante
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping app
+        run: curl -s -o /dev/null -w "%{http_code}\n" "${{ vars.APP_URL || 'https://YOUR-APP.streamlit.app' }}" || true
