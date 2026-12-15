@@ -636,7 +636,7 @@ elif page == "⚙️ Settings":
     t0, t1, t2, t3, t4, t5 = st.tabs(["🔑 Gemini & Supabase", "Business", "Opening Balance", "Parties", "Heads",
                                       "Password & Backup"])
     with t0:
-        st.markdown(f"**Abhi data yahan save ho raha hai:** {db.BACKEND}")
+        st.markdown(f"**Abhi data yahan save ho raha hai:** {db.BACKEND} · tables: `{db.PREFIX}_...`")
         cfg = db.load_local_config()
         # ---- Gemini
         st.markdown("##### 🤖 Gemini API Key")

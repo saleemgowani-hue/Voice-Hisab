@@ -34,3 +34,8 @@ Bina `DATABASE_URL` ke app laptop par SQLite (`hisab.db`) me chalti hai.
 2. Folder me **run.bat** par double-click karein. Pehli baar packages install honge, phir browser me software khulega.
 3. Offline me data laptop par `hisab.db` file me rehta hai (Supabase ki zarurat nahi). Gemini key Settings me daalein.
    Voice samajhne ke liye internet chahiye; bina internet "Likhkar" entry chalti hai.
+
+## Naya customer (alag data) — jaise Gyanprakash
+1. `app_gyanprakash.py` jaisi file copy karein, naam aur `TABLE_PREFIX` badlein (sirf a-z, 0-9, _).
+2. `supabase_setup.sql` me `hisab_` ki jagah naya prefix likh kar Supabase SQL Editor me chalayein.
+3. Streamlit Cloud → Create app → same repo → Main file path: nayi file → Secrets wahi (SUPABASE_URL, SUPABASE_KEY, GEMINI_API_KEY).

@@ -76,11 +76,19 @@ def _secret(name):
 #   3) kuch nahi                    -> SQLite hisab.db (laptop)
 # ======================================================================
 MODE = DATABASE_URL = SB_URL = SB_KEY = BACKEND = None
+PREFIX = "hisab"   # har customer ki alag tables: TABLE_PREFIX secret se (jaise "gyanprakash")
+
+
+def _t(table):
+    """hisab_entries -> <prefix>_entries"""
+    return PREFIX + table[len("hisab"):] if table.startswith("hisab_") else table
 IS_PG = False
 
 
 def configure():
-    global MODE, DATABASE_URL, SB_URL, SB_KEY, BACKEND, IS_PG, _pg
+    global MODE, DATABASE_URL, SB_URL, SB_KEY, BACKEND, IS_PG, _pg, PREFIX
+    import re as _re
+    PREFIX = _re.sub(r"[^a-z0-9_]", "", (_secret("TABLE_PREFIX") or "hisab").strip().lower()) or "hisab"
     SB_URL = _secret("SUPABASE_URL").rstrip("/")
     SB_KEY = _secret("SUPABASE_KEY")
     DATABASE_URL = _secret("DATABASE_URL")
@@ -108,7 +116,7 @@ def test_pg(url):
 def test_rest(url, key):
     import requests
     try:
-        r = requests.get(f"{url.rstrip('/')}/rest/v1/hisab_settings", params={"select": "key", "limit": 1},
+        r = requests.get(f"{url.rstrip('/')}/rest/v1/{_t('hisab_settings')}", params={"select": "key", "limit": 1},
                          headers=_rest_headers(key), timeout=15)
         if r.ok:
             return True, "Supabase se connection ho gaya ✅"
@@ -204,6 +212,7 @@ def _filters(eq=None, gte=None, lte=None, lt=None, neq=None):
 # ---------------- common data API (teeno backend ke liye) ----------------
 def sel(table, eq=None, gte=None, lte=None, lt=None, neq=None, order=None):
     """order: list of column names"""
+    table = _t(table)
     if MODE == "rest":
         out, off, page = [], 0, 1000
         base = [("select", "*")] + _filters(eq, gte, lte, lt, neq)
@@ -227,6 +236,7 @@ def sel(table, eq=None, gte=None, lte=None, lt=None, neq=None, order=None):
 
 
 def ins(table, row):
+    table = _t(table)
     if MODE == "rest":
         return _rest("POST", table, body=row, prefer="return=minimal")
     cols = ", ".join(row)
@@ -235,6 +245,7 @@ def ins(table, row):
 
 def ups(table, row, key, ignore=False):
     """key column par takraav ho to: ignore=True -> chhod do, warna update"""
+    table = _t(table)
     if MODE == "rest":
         return _rest("POST", table, params={"on_conflict": key}, body=row,
                      prefer=("resolution=ignore-duplicates" if ignore else "resolution=merge-duplicates") + ",return=minimal")
@@ -245,6 +256,7 @@ def ups(table, row, key, ignore=False):
 
 
 def upd(table, values, eq):
+    table = _t(table)
     if MODE == "rest":
         return _rest("PATCH", table, params=_filters(eq), body=values, prefer="return=minimal")
     sets = ", ".join(f"{k}=?" for k in values)
@@ -253,6 +265,7 @@ def upd(table, values, eq):
 
 
 def dele(table, eq):
+    table = _t(table)
     if MODE == "rest":
         return _rest("DELETE", table, params=_filters(eq), prefer="return=minimal")
     wh = " AND ".join(f"{k}=?" for k in eq)
@@ -280,7 +293,7 @@ def init_db():
             f"CREATE TABLE IF NOT EXISTS hisab_opening(mode TEXT PRIMARY KEY, amount {num} DEFAULT 0)",
             "CREATE TABLE IF NOT EXISTS hisab_settings(key TEXT PRIMARY KEY, value TEXT)",
         ]:
-            run(s)
+            run(s.replace("hisab_", PREFIX + "_"))
     settings = {r["key"]: r["value"] for r in sel("hisab_settings")}
     if "password_hash" not in settings:   # pehli baar: default data
         for h in DEFAULT_EXPENSE_HEADS:
