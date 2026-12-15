@@ -345,36 +345,132 @@ elif page == "📋 Sab Entries":
     if df.empty:
         st.info("Koi entry nahi.")
     else:
-        view = pd.DataFrame({
-            "id": df.id, "Delete": False, "Type": df.etype.map(TYPE_LABEL), "Date": df.edate, "Party": df.party,
-            "Head": df["head"], "Amount": df.amount, "Mode": df["mode"], "Ref": df.reference, "Note": df.note,
-            "Source": df.source})
         st.caption(f"{len(df)} entries | Aaya {R(df[df.etype == 'IN'].amount.sum())} | "
                    f"Diya {R(df[df.etype == 'OUT'].amount.sum())}")
-        ed = st.data_editor(view, hide_index=True, width="stretch", key="all_ed",
-                            disabled=["id", "Source"],
-                            column_config={
-                                "Delete": st.column_config.CheckboxColumn("🗑️"),
-                                "Type": st.column_config.SelectboxColumn(options=list(TYPE_LABEL.values())),
-                                "Date": st.column_config.DateColumn(format="DD-MM-YYYY"),
-                                "Head": st.column_config.SelectboxColumn(options=db.head_names()),
-                                "Mode": st.column_config.SelectboxColumn(options=db.MODES),
-                                "Amount": st.column_config.NumberColumn(format="%.2f", min_value=0.0)})
-        if st.button("💾 Badlav save karein", type="primary"):
-            orig = view.set_index("id")
-            ch = dl = 0
-            for _, r in ed.iterrows():
-                if r["Delete"] == True:  # noqa: E712
-                    db.delete_entry(r["id"]); dl += 1; continue
-                o = orig.loc[r["id"]]
-                fields = ["Type", "Date", "Party", "Head", "Amount", "Mode", "Ref", "Note"]
-                if any(str(o[f]) != str(r[f]) for f in fields):
-                    db.update_entry(int(r["id"]), etype=LABEL_TYPE[r["Type"]], edate=r["Date"], party=r["Party"] or "",
-                                    head=r["Head"] or "", amount=float(r["Amount"]), mode=r["Mode"],
-                                    reference=r["Ref"] or "", note=r["Note"] or "")
-                    ch += 1
-            st.success(f"{ch} badli, {dl} delete hui")
-            st.rerun()
+        if st.session_state.get("ent_msg"):
+            st.success(st.session_state.pop("ent_msg"))
+        view_mode = st.radio("Dikhane ka tarika", ["📱 List", "📊 Table"], horizontal=True,
+                             label_visibility="collapsed")
+
+        if view_mode == "📱 List":
+            sel_mode = st.toggle("☑️ Ek saath kai entries delete karni hain")
+            lst = df.sort_values(["edate", "id"], ascending=False)
+            limit = st.session_state.get("ent_limit", 30)
+            chosen = []
+            for _, r in lst.head(limit).iterrows():
+                eid = int(r["id"])
+                with st.container(border=True):
+                    dot = "🟢" if r["etype"] == "IN" else "🔴"
+                    word = "Aaya" if r["etype"] == "IN" else "Diya"
+                    line1 = f"{dot} **{word} {R(r['amount'])}**" + (f" · {r['party']}" if r["party"] else "")
+                    line2 = " · ".join(x for x in [f"{r['edate']:%d-%m-%Y}", r["head"], r["mode"], r["reference"]] if x)
+                    if sel_mode:
+                        if st.checkbox(f"{line1}", key=f"chk_{eid}"):
+                            chosen.append(eid)
+                    else:
+                        st.markdown(line1)
+                    st.caption(line2 + (f"  \n📝 {r['note']}" if r["note"] else ""))
+
+                    if not sel_mode:
+                        if st.session_state.get("confirm_del") == eid:
+                            st.warning("Ye entry pakka delete karni hai? Wapas nahi aayegi.")
+                            c1, c2 = st.columns(2)
+                            if c1.button("✅ Haan, delete", key=f"yes_{eid}", type="primary", width="stretch"):
+                                db.delete_entry(eid)
+                                st.session_state.confirm_del = None
+                                st.session_state.ent_msg = f"Entry delete ho gayi: {word} {R(r['amount'])}"
+                                st.rerun()
+                            if c2.button("✖️ Nahi", key=f"no_{eid}", width="stretch"):
+                                st.session_state.confirm_del = None
+                                st.rerun()
+                        elif st.session_state.get("edit_id") == eid:
+                            with st.form(f"edit_{eid}"):
+                                c1, c2 = st.columns(2)
+                                n_ty = c1.radio("Aaya ya Diya", list(TYPE_LABEL.values()), horizontal=True,
+                                                index=0 if r["etype"] == "IN" else 1)
+                                n_am = c2.number_input("Amount ₹", min_value=0.0, step=100.0, value=float(r["amount"]))
+                                c1, c2 = st.columns(2)
+                                pl = [""] + db.party_names()
+                                n_pa = c1.selectbox("Party", pl, index=pl.index(r["party"]) if r["party"] in pl else 0,
+                                                    accept_new_options=True)
+                                n_dt = c2.date_input("Date", value=r["edate"], format="DD-MM-YYYY")
+                                c1, c2 = st.columns(2)
+                                hl = db.head_names()
+                                if r["head"] and r["head"] not in hl:
+                                    hl = [r["head"]] + hl
+                                n_hd = c1.selectbox("Head", hl, index=hl.index(r["head"]) if r["head"] in hl else 0,
+                                                    accept_new_options=True)
+                                n_md = c2.selectbox("Mode", db.MODES,
+                                                    index=db.MODES.index(r["mode"]) if r["mode"] in db.MODES else 0)
+                                c1, c2 = st.columns(2)
+                                n_rf = c1.text_input("UTR / Cheque no.", value=r["reference"])
+                                n_nt = c2.text_input("Note", value=r["note"])
+                                c1, c2 = st.columns(2)
+                                ok = c1.form_submit_button("💾 Save", type="primary", width="stretch")
+                                cancel = c2.form_submit_button("✖️ Cancel", width="stretch")
+                            if ok:
+                                db.update_entry(eid, etype=LABEL_TYPE[n_ty], edate=n_dt, party=(n_pa or "").strip(),
+                                                head=(n_hd or "").strip(), amount=float(n_am), mode=n_md,
+                                                reference=n_rf or "", note=n_nt or "")
+                                st.session_state.edit_id = None
+                                st.session_state.ent_msg = "Entry badal di gayi ✅"
+                                st.rerun()
+                            if cancel:
+                                st.session_state.edit_id = None
+                                st.rerun()
+                        else:
+                            c1, c2 = st.columns(2)
+                            if c1.button("✏️ Edit", key=f"ed_{eid}", width="stretch"):
+                                st.session_state.edit_id = eid
+                                st.session_state.confirm_del = None
+                                st.rerun()
+                            if c2.button("🗑️ Delete", key=f"dl_{eid}", width="stretch"):
+                                st.session_state.confirm_del = eid
+                                st.session_state.edit_id = None
+                                st.rerun()
+            if len(lst) > limit:
+                if st.button(f"⬇️ Aur dikhao ({len(lst) - limit} baaki)", width="stretch"):
+                    st.session_state.ent_limit = limit + 30
+                    st.rerun()
+            if sel_mode:
+                if chosen:
+                    st.warning(f"{len(chosen)} entries chuni gayi hain.")
+                    if st.button(f"🗑️ {len(chosen)} entries delete karein", type="primary", width="stretch"):
+                        for eid in chosen:
+                            db.delete_entry(eid)
+                        st.session_state.ent_msg = f"{len(chosen)} entries delete ho gayi"
+                        st.rerun()
+                else:
+                    st.caption("Delete karne wali entries par tick karein.")
+        else:
+            view = pd.DataFrame({
+                "id": df.id, "Delete": False, "Type": df.etype.map(TYPE_LABEL), "Date": df.edate, "Party": df.party,
+                "Head": df["head"], "Amount": df.amount, "Mode": df["mode"], "Ref": df.reference, "Note": df.note,
+                "Source": df.source})
+            ed = st.data_editor(view, hide_index=True, width="stretch", key="all_ed",
+                                disabled=["id", "Source"],
+                                column_config={
+                                    "Delete": st.column_config.CheckboxColumn("🗑️"),
+                                    "Type": st.column_config.SelectboxColumn(options=list(TYPE_LABEL.values())),
+                                    "Date": st.column_config.DateColumn(format="DD-MM-YYYY"),
+                                    "Head": st.column_config.SelectboxColumn(options=db.head_names()),
+                                    "Mode": st.column_config.SelectboxColumn(options=db.MODES),
+                                    "Amount": st.column_config.NumberColumn(format="%.2f", min_value=0.0)})
+            if st.button("💾 Badlav save karein", type="primary"):
+                orig = view.set_index("id")
+                ch = dl = 0
+                for _, r in ed.iterrows():
+                    if r["Delete"] == True:  # noqa: E712
+                        db.delete_entry(r["id"]); dl += 1; continue
+                    o = orig.loc[r["id"]]
+                    fields = ["Type", "Date", "Party", "Head", "Amount", "Mode", "Ref", "Note"]
+                    if any(str(o[f]) != str(r[f]) for f in fields):
+                        db.update_entry(int(r["id"]), etype=LABEL_TYPE[r["Type"]], edate=r["Date"], party=r["Party"] or "",
+                                        head=r["Head"] or "", amount=float(r["Amount"]), mode=r["Mode"],
+                                        reference=r["Ref"] or "", note=r["Note"] or "")
+                        ch += 1
+                st.session_state.ent_msg = f"{ch} badli, {dl} delete hui"
+                st.rerun()
         exp = df.assign(Type=df.etype.map(TYPE_LABEL))[["edate", "Type", "party", "head", "amount", "mode", "reference", "note"]]
         exp.columns = ["Date", "Type", "Party", "Head", "Amount", "Mode", "Ref", "Note"]
         downloads(f"Entries_{s}_{e}", {"Entries": exp}, "Entries List", f"{s:%d-%m-%Y} se {e:%d-%m-%Y}",
