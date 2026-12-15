@@ -26,3 +26,9 @@ Bina `DATABASE_URL` ke app laptop par SQLite (`hisab.db`) me chalti hai.
 - 👤 Party ledger (Lena/Dena, running balance) + WhatsApp pe balance — **PDF**
 - 🧾 Kharcha ledger, 💰 Cash / UPI / Bank book — **PDF**
 - Dashboard par "Aaj ki report PDF" ek click me
+
+## Offline (laptop) par chalana
+1. Python 3.10+ install karein (Add Python to PATH tick karein).
+2. Folder me **run.bat** par double-click karein. Pehli baar packages install honge, phir browser me software khulega.
+3. Offline me data laptop par `hisab.db` file me rehta hai (Supabase ki zarurat nahi). Gemini key Settings me daalein.
+   Voice samajhne ke liye internet chahiye; bina internet "Likhkar" entry chalti hai.
