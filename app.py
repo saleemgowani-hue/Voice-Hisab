@@ -507,43 +507,39 @@ elif page == "⚙️ Settings":
         st.divider()
         # ---- Supabase
         st.markdown("##### 🗄️ Supabase (online data)")
-        if db.secret_source("DATABASE_URL") == "secrets":
-            st.success("Supabase link Streamlit Secrets se laga hua hai ✅ (yahan badalne ki zarurat nahi)")
+        if "secrets" in (db.secret_source("SUPABASE_URL"), db.secret_source("DATABASE_URL")):
+            st.success("Supabase Streamlit Secrets se laga hua hai ✅ (yahan badalne ki zarurat nahi)")
         else:
             st.info("Laptop par khali chhod sakte hain — data hisab.db me rahega. Mobile/online ke liye "
-                    "Streamlit Cloud ke **Secrets** me DATABASE_URL daalna behtar hai, kyunki wahan app restart "
-                    "par yahan save ki hui setting mit sakti hai.")
+                    "Streamlit Cloud ke **Secrets** me SUPABASE_URL aur SUPABASE_KEY daalein.")
             with st.form("supa"):
-                url = st.text_input("Supabase connection link (Session pooler)", cfg.get("DATABASE_URL", ""),
-                                    type="password",
-                                    placeholder="postgresql://postgres.xxxx:PASSWORD@aws-0-ap-south-1.pooler.supabase.com:5432/postgres")
+                su = st.text_input("SUPABASE_URL", cfg.get("SUPABASE_URL", ""),
+                                   placeholder="https://xxxx.supabase.co")
+                sk = st.text_input("SUPABASE_KEY (secret key)", cfg.get("SUPABASE_KEY", ""), type="password",
+                                   placeholder="sb_secret_...")
                 c1, c2, c3 = st.columns(3)
                 b_test = c1.form_submit_button("🔌 Test", width="stretch")
                 b_save = c2.form_submit_button("💾 Save & Connect", type="primary", width="stretch")
                 b_off = c3.form_submit_button("💻 Laptop (SQLite)", width="stretch")
-            if b_test:
-                ok, msg = db.test_pg(url) if url.strip() else (False, "Pehle link daalein")
+            if b_test or b_save:
+                ok, msg = db.test_rest(su, sk) if (su.strip() and sk.strip()) else (False, "URL aur KEY dono daalein")
                 (st.success if ok else st.error)(msg)
-            if b_save:
-                ok, msg = db.test_pg(url) if url.strip() else (False, "Pehle link daalein")
-                if ok:
-                    db.save_local_config(DATABASE_URL=url)
+                if ok and b_save:
+                    db.save_local_config(SUPABASE_URL=su, SUPABASE_KEY=sk, DATABASE_URL="")
                     db.configure(); db.init_db()
-                    st.success("Supabase se jud gaya ✅ Ab dobara login karein (password 1234 agar naya hai).")
                     st.session_state.auth = False
                     st.rerun()
-                else:
-                    st.error(msg)
             if b_off:
-                db.save_local_config(DATABASE_URL="")
+                db.save_local_config(SUPABASE_URL="", SUPABASE_KEY="", DATABASE_URL="")
                 db.configure(); db.init_db()
                 st.session_state.auth = False
                 st.rerun()
-        with st.expander("Supabase link kaise milega?"):
+        with st.expander("Supabase URL aur KEY kahan milegi?"):
             st.markdown("1. supabase.com → apna project kholein\n"
-                        "2. Upar **Connect** button → **Session pooler** chunein\n"
-                        "3. URI copy karein, `[YOUR-PASSWORD]` ki jagah database password daalein\n"
-                        "4. Password bhool gaye to: Project Settings → Database → Reset database password")
+                        "2. **Project Settings → API Keys** → **Secret key** (sb_secret_...) copy karein\n"
+                        "3. **Project Settings → Data API** → Project URL copy karein\n"
+                        "4. SQL Editor me hisab tables wala SQL ek baar chalana zaroori hai")
+
     with t1:
         with st.form("biz"):
             co = st.text_input("Business / Company ka naam", db.get_setting("company"))
@@ -612,7 +608,7 @@ elif page == "⚙️ Settings":
                     db.change_password(n1); st.success("Password badal gaya")
         st.divider()
         st.caption(f"Data kahan save ho raha hai: **{db.BACKEND}**")
-        if not db.IS_PG:
+        if db.MODE == "sqlite":
             with open(db.DB_PATH, "rb") as f:
                 st.download_button("⬇️ Poora data backup (hisab.db)", f.read(), f"hisab_backup_{today}.db")
         all_df = rp.entries_df()

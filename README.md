@@ -7,16 +7,18 @@
 2. **Supabase**: purana project bhi chalega — saari tables `hisab_` se shuru hoti hain, kisi aur table se takraav nahi.
    Project → **Connect** → **Session pooler** wala URI copy karein, `[YOUR-PASSWORD]` ki jagah DB password daalein.
 3. **Streamlit Cloud** (share.streamlit.io) → New app → repo chunein → main file `app.py`.
-   Advanced settings → **Secrets** me paste karein:
+   Advanced settings → **Secrets** me paste karein (Voice LR jaisa hi):
    ```
-   DATABASE_URL = "postgresql://postgres.xxxx:PASSWORD@aws-0-ap-south-1.pooler.supabase.com:5432/postgres"
+   SUPABASE_URL = "https://xxxx.supabase.co"
+   SUPABASE_KEY = "sb_secret_...."
    GEMINI_API_KEY = "aapki Gemini key"
    ```
+   (Chahein to iski jagah `DATABASE_URL` = Session pooler link bhi chalega.)
 4. Deploy. Mobile Chrome me link kholein → ⋮ → **Add to Home screen** — app jaisa icon ban jayega.
 5. Pehli baar password **1234** → Settings me badal lein. Opening balance (Cash / Bank / UPI) daal dein.
 6. Keep-awake: GitHub repo → Settings → Secrets and variables → Actions → **Variables** → `APP_URL` = aapka app link.
 
-Tables pehli baar khud ban jaati hain — Supabase me SQL chalane ki zarurat nahi.
+SUPABASE_URL/KEY wale tarike me Supabase SQL Editor me `supabase_setup.sql` ek baar chalayein.
 Bina `DATABASE_URL` ke app laptop par SQLite (`hisab.db`) me chalti hai.
 
 ## Features

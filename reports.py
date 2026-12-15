@@ -4,38 +4,40 @@ import io
 
 import pandas as pd
 
-from db import MODES, get_opening_balances, list_parties, query_df, run
+from db import MODES, get_opening_balances, list_parties, sel
 
 
-def entries_df(start=None, end=None, etype=None, party=None, head=None, mode=None, search=None):
-    q = "SELECT * FROM hisab_entries WHERE 1=1"
-    p = []
-    if start:
-        q += " AND edate>=?"; p.append(str(start))
-    if end:
-        q += " AND edate<=?"; p.append(str(end))
-    if etype:
-        q += " AND etype=?"; p.append(etype)
-    if party:
-        q += " AND party=?"; p.append(party)
-    if head:
-        q += " AND head=?"; p.append(head)
-    if mode:
-        q += " AND mode=?"; p.append(mode)
-    if search:
-        q += (" AND (LOWER(party) LIKE ? OR LOWER(head) LIKE ? OR LOWER(note) LIKE ? OR LOWER(reference) LIKE ?)")
-        p += [f"%{search.lower()}%"] * 4
-    q += " ORDER BY edate, id"
-    df = query_df(q, p)
+COLS = ["id", "edate", "etime", "etype", "party", "head", "amount", "mode", "reference", "note", "source", "created_at"]
+
+
+def _df(rows):
+    df = pd.DataFrame(rows)
     if df.empty:
-        df = pd.DataFrame(columns=["id", "edate", "etime", "etype", "party", "head", "amount", "mode",
-                                   "reference", "note", "source", "created_at"])
-    else:
-        df["edate"] = pd.to_datetime(df["edate"]).dt.date
-        df["amount"] = df["amount"].astype(float)
-        for c in ("party", "head", "reference", "note"):
+        return pd.DataFrame(columns=COLS)
+    df["edate"] = pd.to_datetime(df["edate"]).dt.date
+    df["amount"] = df["amount"].astype(float)
+    for c in ("party", "head", "reference", "note", "mode", "source"):
+        if c in df:
             df[c] = df[c].fillna("")
+    return df.sort_values(["edate", "id"]).reset_index(drop=True)
+
+
+def entries_df(start=None, end=None, etype=None, party=None, head=None, mode=None, search=None, before=None):
+    eq = {k: v for k, v in (("etype", etype), ("party", party), ("head", head), ("mode", mode)) if v}
+    df = _df(sel("hisab_entries", eq=eq or None,
+                 gte={"edate": str(start)} if start else None,
+                 lte={"edate": str(end)} if end else None,
+                 lt={"edate": str(before)} if before else None))
+    if search and not df.empty:
+        s = search.lower()
+        m = (df["party"].str.lower().str.contains(s, regex=False) | df["head"].str.lower().str.contains(s, regex=False)
+             | df["note"].str.lower().str.contains(s, regex=False) | df["reference"].str.lower().str.contains(s, regex=False))
+        df = df[m]
     return df
+
+
+def _signed(df, plus="IN"):
+    return df["amount"].where(df["etype"] == plus, -df["amount"])
 
 
 def fmt(v):
@@ -63,11 +65,11 @@ def fmt(v):
 def mode_balances_before(day):
     """Opening balance per mode at start of `day`."""
     ob = get_opening_balances()
-    rows = run("""SELECT mode, SUM(CASE WHEN etype='IN' THEN amount ELSE -amount END) AS net
-                  FROM hisab_entries WHERE edate < ? GROUP BY mode""", (str(day),), "all")
+    df = entries_df(before=day)
     bal = {m: float(ob.get(m, 0) or 0) for m in MODES}
-    for r in rows:
-        bal[r["mode"]] = bal.get(r["mode"], 0) + float(r["net"] or 0)
+    if not df.empty:
+        for m, v in df.assign(net=_signed(df, "IN")).groupby("mode")["net"].sum().items():
+            bal[m] = bal.get(m, 0) + float(v)
     return bal
 
 
@@ -140,9 +142,9 @@ def party_opening(party, before=None):
         if p["name"] == party:
             op = float(p["opening"] or 0)
     if before:
-        r = run("""SELECT SUM(CASE WHEN etype='OUT' THEN amount ELSE -amount END) AS net FROM hisab_entries
-                   WHERE party=? AND edate<?""", (party, str(before)), "one")
-        op += float((r or {}).get("net") or 0)
+        df = entries_df(party=party, before=before)
+        if not df.empty:
+            op += float(_signed(df, "OUT").sum())
     return op
 
 
@@ -171,9 +173,9 @@ def bal_label(bal):
 
 def all_party_balances(as_of):
     """Ek hi query me sab parties ka balance (mobile/online par fast)"""
-    rows = run("""SELECT party, SUM(CASE WHEN etype='OUT' THEN amount ELSE -amount END) AS net
-                  FROM hisab_entries WHERE party<>'' AND edate<=? GROUP BY party""", (str(as_of),), "all")
-    net = {r["party"]: float(r["net"] or 0) for r in rows}
+    df = entries_df(end=as_of)
+    df = df[df["party"] != ""]
+    net = {} if df.empty else df.assign(n=_signed(df, "OUT")).groupby("party")["n"].sum().to_dict()
     out = []
     for p in list_parties():
         b = float(p["opening"] or 0) + net.get(p["name"], 0.0)
