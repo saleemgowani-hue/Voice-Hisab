@@ -29,6 +29,9 @@ st.markdown("""
 .sn-head small {opacity:.9}
 div[data-testid="stMetricValue"] {font-size:1.35rem}
 section[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"] {display:none}
+.st-key-page {position: sticky; top: 3.2rem; z-index: 1000; background: var(--background-color, #fff);
+              padding: 6px 0; border-bottom: 2px solid #E8710A;}
+.st-key-page div[data-baseweb="select"] > div {background:#FFF4EA; font-weight:600;}
 @media (max-width: 640px) {
   .block-container {padding-left:.6rem; padding-right:.6rem; padding-top:.6rem}
   .sn-head h2 {font-size:1.1rem}
@@ -205,50 +208,98 @@ elif page == "🎙️ Bolkar Entry":
                 st.error("Voice samajhne ke liye Settings me Gemini API key daalein. Tab tak 'Likhkar' tab use karein.")
             if (audio_bytes or text) and not entries and (key or text):
                 st.warning("Koi paise ki entry samajh nahi aayi. Dobara saaf bolkar try karein.")
-            st.session_state.pending = pd.DataFrame([{
-                "Save": True, "Type": TYPE_LABEL[e["type"]], "Date": e["date"], "Party": e["party"],
-                "Head": e["head"], "Amount": e["amount"], "Mode": e["mode"], "Ref": e["reference"], "Note": e["note"]}
-                for e in entries]) if entries else None
+            st.session_state.batch = st.session_state.get("batch", 0) + 1
+            st.session_state.pending = [dict(e, uid=i) for i, e in enumerate(entries)] if entries else None
         except Exception as ex:
             st.error(f"Error: {ex}")
 
     pend = st.session_state.get("pending")
-    if pend is not None and not pend.empty:
+    if pend:
+        b = st.session_state.get("batch", 0)
         if st.session_state.get("transcript"):
             st.info(f"🗣️ **Suna gaya:** {st.session_state.transcript}")
-        st.subheader("✅ Check karein, zarurat ho to badlein, phir Save")
-        heads = sorted(set(db.head_names()) | set(pend["Head"].dropna()))
-        edited = st.data_editor(
-            pend, num_rows="dynamic", width="stretch", hide_index=True, key="pend_ed",
-            column_config={
-                "Save": st.column_config.CheckboxColumn("Save?", width="small"),
-                "Type": st.column_config.SelectboxColumn("Aaya/Diya", options=list(TYPE_LABEL.values()), required=True),
-                "Date": st.column_config.DateColumn("Date", format="DD-MM-YYYY", required=True),
-                "Party": st.column_config.TextColumn("Party (kis se/kisko)"),
-                "Head": st.column_config.SelectboxColumn("Head / Kharcha", options=heads),
-                "Amount": st.column_config.NumberColumn("Amount ₹", min_value=0.0, format="%.2f", required=True),
-                "Mode": st.column_config.SelectboxColumn("Mode", options=db.MODES, required=True),
-            })
-        tot_in = edited[(edited.Save == True) & (edited.Type == TYPE_LABEL["IN"])].Amount.sum()  # noqa: E712
-        tot_out = edited[(edited.Save == True) & (edited.Type == TYPE_LABEL["OUT"])].Amount.sum()  # noqa: E712
-        st.caption(f"Aaya: **{R(tot_in)}**  |  Diya: **{R(tot_out)}**")
+        st.subheader(f"✅ {len(pend)} entry mili — check karein, galti ho to sudharein")
+        all_parties = db.party_names()
+        tot_in = tot_out = 0.0
+        remove = None
+        for e in pend:
+            k = f"{b}_{e['uid']}"
+            with st.container(border=True):
+                t_now = st.session_state.get(f"ty_{k}", TYPE_LABEL[e["type"]])
+                a_now = st.session_state.get(f"am_{k}", float(e["amount"]))
+                p_now = st.session_state.get(f"pa_{k}", e["party"]) or ""
+                st.markdown(f"**{'🟢' if t_now.startswith('Aaya') else '🔴'} {t_now} — {R(a_now)}**"
+                            + (f" &nbsp;·&nbsp; {p_now}" if p_now else ""))
+                c1, c2 = st.columns(2)
+                typ = c1.radio("Aaya ya Diya", list(TYPE_LABEL.values()), horizontal=True, key=f"ty_{k}",
+                               index=0 if e["type"] == "IN" else 1)
+                c2.number_input("Amount ₹", min_value=0.0, step=100.0, value=float(e["amount"]), key=f"am_{k}")
+                c1, c2 = st.columns(2)
+                popts = [""] + sorted(set(all_parties) | ({e["party"]} if e["party"] else set()), key=str.lower)
+                c1.selectbox("Party (kis se / kisko)", popts, index=popts.index(e["party"]) if e["party"] in popts else 0,
+                             key=f"pa_{k}", accept_new_options=True,
+                             help="List se chunein ya naya naam type karein")
+                c2.date_input("Date", value=e["date"], format="DD-MM-YYYY", key=f"dt_{k}")
+                c1, c2 = st.columns(2)
+                hopts = db.head_names("INCOME" if typ.startswith("Aaya") else "EXPENSE")
+                if e["head"] and e["head"] not in hopts:
+                    hopts = [e["head"]] + hopts
+                cur_h = st.session_state.get(f"hd_{k}")
+                if cur_h and cur_h not in hopts:
+                    hopts = [cur_h] + hopts
+                c1.selectbox("Head / Kharcha", hopts, index=hopts.index(cur_h or e["head"]) if (cur_h or e["head"]) in hopts else 0,
+                             key=f"hd_{k}", accept_new_options=True)
+                c2.selectbox("Mode of payment", db.MODES,
+                             index=db.MODES.index(e["mode"]) if e["mode"] in db.MODES else 0, key=f"md_{k}")
+                c1, c2 = st.columns(2)
+                c1.text_input("UTR / Cheque no.", value=e.get("reference", ""), key=f"rf_{k}")
+                c2.text_input("Note", value=e.get("note", ""), key=f"nt_{k}")
+                if st.button("🗑️ Ye entry hatao", key=f"del_{k}"):
+                    remove = e["uid"]
+            if typ.startswith("Aaya"):
+                tot_in += float(st.session_state.get(f"am_{k}") or 0)
+            else:
+                tot_out += float(st.session_state.get(f"am_{k}") or 0)
+        if remove is not None:
+            st.session_state.pending = [x for x in pend if x["uid"] != remove]
+            st.rerun()
+        if st.button("➕ Ek aur entry jodein", width="stretch"):
+            nxt = max(st.session_state.get("next_uid", 0), max(x["uid"] for x in pend) + 1, 1000)
+            st.session_state.next_uid = nxt + 1
+            pend.append({"type": "OUT", "party": "", "head": "Misc Kharcha", "amount": 0.0, "mode": "Cash",
+                         "date": today, "reference": "", "note": "", "uid": nxt})
+            st.rerun()
+        st.markdown(f"**Kul Aaya: {R(tot_in)}  |  Kul Diya: {R(tot_out)}**")
         c1, c2 = st.columns(2)
-        if c1.button("💾 Save karein", type="primary", width="stretch"):
+        if c1.button("💾 Sab Save karein", type="primary", width="stretch"):
             n = 0
-            for _, r in edited.iterrows():
-                if not r.get("Save") or pd.isna(r.get("Amount")) or float(r["Amount"]) <= 0:
+            for e in pend:
+                k = f"{b}_{e['uid']}"
+                amt = float(st.session_state.get(f"am_{k}") or 0)
+                if amt <= 0:
                     continue
-                db.add_entry(r["Date"] or today, LABEL_TYPE.get(r["Type"], "OUT"), r["Amount"], r["Mode"] or "Cash",
-                             party=r["Party"] or "", head=r["Head"] or "", reference=r["Ref"] or "",
-                             note=r["Note"] or "", source="voice", etime=dt.datetime.now().strftime("%H:%M"))
+                db.add_entry(st.session_state.get(f"dt_{k}") or today, LABEL_TYPE[st.session_state[f"ty_{k}"]], amt,
+                             st.session_state.get(f"md_{k}") or "Cash",
+                             party=(st.session_state.get(f"pa_{k}") or "").strip(),
+                             head=(st.session_state.get(f"hd_{k}") or "").strip(),
+                             reference=st.session_state.get(f"rf_{k}") or "", note=st.session_state.get(f"nt_{k}") or "",
+                             source="voice", etime=dt.datetime.now().strftime("%H:%M"))
                 n += 1
             st.session_state.pending = None
             st.session_state.transcript = ""
-            st.success(f"{n} entry save ho gayi ✅")
+            st.session_state.saved_msg = f"{n} entry save ho gayi ✅"
             st.rerun()
         if c2.button("✖️ Cancel", width="stretch"):
             st.session_state.pending = None
             st.rerun()
+
+    if st.session_state.get("saved_msg"):
+        st.success(st.session_state.pop("saved_msg"))
+    st.divider()
+    n1, n2, n3 = st.columns(3)
+    n1.button("🏠 Home", width="stretch", on_click=go, args=("🏠 Dashboard",))
+    n2.button("📋 Entries", width="stretch", on_click=go, args=("📋 Sab Entries",))
+    n3.button("📊 Reports", width="stretch", on_click=go, args=("📊 Reports",))
 
 
 # ====================== MANUAL ENTRY ======================
