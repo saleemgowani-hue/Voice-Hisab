@@ -2,3 +2,4 @@ hisab.db
 __pycache__/
 .streamlit/secrets.toml
 .installed
+config.json

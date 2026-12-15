@@ -71,17 +71,24 @@ def downloads(name, sheets, pdf_title, pdf_sub, pdf_sections, key):
 
 # ====================== LOGIN ======================
 if not st.session_state.get("auth"):
-    st.markdown("<div class='sn-head'><h2>🎙️ SN Voice Hisab</h2><small>Bolkar rozana hisab-kitab — "
-                "SN Softech Solutions</small></div>", unsafe_allow_html=True)
-    with st.form("login"):
-        pw = st.text_input("Password", type="password")
-        if st.form_submit_button("Login", width="stretch"):
+    st.markdown("""<style>
+    .block-container {max-width: 380px; padding-top: 3rem;}
+    .login-head {text-align:center; background: linear-gradient(90deg,#E8710A,#1A4FA0); color:#fff;
+                 padding:10px; border-radius:10px; margin-bottom:8px}
+    .login-head b {font-size:1.15rem} .login-head small {display:block; opacity:.9; font-size:.75rem}
+    </style>""", unsafe_allow_html=True)
+    st.markdown("<div class='login-head'><b>🎙️ SN Voice Hisab</b><small>SN Softech Solutions</small></div>",
+                unsafe_allow_html=True)
+    with st.form("login", border=True):
+        pw = st.text_input("Password", type="password", placeholder="Password daalein",
+                           label_visibility="collapsed")
+        if st.form_submit_button("Login", type="primary", width="stretch"):
             if db.check_password(pw):
                 st.session_state.auth = True
                 st.rerun()
             else:
                 st.error("Galat password")
-    st.caption("Pehli baar password: 1234 (Settings me badal lein)")
+    st.caption("Pehli baar password: 1234")
     st.stop()
 
 # ====================== MENU (mobile friendly - upar) ======================
@@ -479,18 +486,71 @@ elif page == "💰 Cash / Bank Book":
 # ====================== SETTINGS ======================
 elif page == "⚙️ Settings":
     header("⚙️ Settings")
-    t1, t2, t3, t4, t5 = st.tabs(["Business & AI", "Opening Balance", "Parties", "Heads", "Password & Backup"])
+    t0, t1, t2, t3, t4, t5 = st.tabs(["🔑 Gemini & Supabase", "Business", "Opening Balance", "Parties", "Heads",
+                                      "Password & Backup"])
+    with t0:
+        st.markdown(f"**Abhi data yahan save ho raha hai:** {db.BACKEND}")
+        cfg = db.load_local_config()
+        # ---- Gemini
+        st.markdown("##### 🤖 Gemini API Key")
+        if db.secret_source("GEMINI_API_KEY") == "secrets":
+            st.success("Gemini key Streamlit Secrets se lagi hui hai ✅")
+        with st.form("gem"):
+            gk = st.text_input("Gemini API Key", cfg.get("GEMINI_API_KEY") or db.get_setting("gemini_key"),
+                               type="password", placeholder="AIza...",
+                               help="aistudio.google.com → Get API key → Create API key")
+            if st.form_submit_button("💾 Gemini key save", type="primary", width="stretch"):
+                db.save_local_config(GEMINI_API_KEY=gk)
+                db.set_setting("gemini_key", gk.strip())
+                st.success("Gemini key save ho gayi ✅")
+        st.caption("Key kahan se: aistudio.google.com → Get API key → Create API key → copy")
+        st.divider()
+        # ---- Supabase
+        st.markdown("##### 🗄️ Supabase (online data)")
+        if db.secret_source("DATABASE_URL") == "secrets":
+            st.success("Supabase link Streamlit Secrets se laga hua hai ✅ (yahan badalne ki zarurat nahi)")
+        else:
+            st.info("Laptop par khali chhod sakte hain — data hisab.db me rahega. Mobile/online ke liye "
+                    "Streamlit Cloud ke **Secrets** me DATABASE_URL daalna behtar hai, kyunki wahan app restart "
+                    "par yahan save ki hui setting mit sakti hai.")
+            with st.form("supa"):
+                url = st.text_input("Supabase connection link (Session pooler)", cfg.get("DATABASE_URL", ""),
+                                    type="password",
+                                    placeholder="postgresql://postgres.xxxx:PASSWORD@aws-0-ap-south-1.pooler.supabase.com:5432/postgres")
+                c1, c2, c3 = st.columns(3)
+                b_test = c1.form_submit_button("🔌 Test", width="stretch")
+                b_save = c2.form_submit_button("💾 Save & Connect", type="primary", width="stretch")
+                b_off = c3.form_submit_button("💻 Laptop (SQLite)", width="stretch")
+            if b_test:
+                ok, msg = db.test_pg(url) if url.strip() else (False, "Pehle link daalein")
+                (st.success if ok else st.error)(msg)
+            if b_save:
+                ok, msg = db.test_pg(url) if url.strip() else (False, "Pehle link daalein")
+                if ok:
+                    db.save_local_config(DATABASE_URL=url)
+                    db.configure(); db.init_db()
+                    st.success("Supabase se jud gaya ✅ Ab dobara login karein (password 1234 agar naya hai).")
+                    st.session_state.auth = False
+                    st.rerun()
+                else:
+                    st.error(msg)
+            if b_off:
+                db.save_local_config(DATABASE_URL="")
+                db.configure(); db.init_db()
+                st.session_state.auth = False
+                st.rerun()
+        with st.expander("Supabase link kaise milega?"):
+            st.markdown("1. supabase.com → apna project kholein\n"
+                        "2. Upar **Connect** button → **Session pooler** chunein\n"
+                        "3. URI copy karein, `[YOUR-PASSWORD]` ki jagah database password daalein\n"
+                        "4. Password bhool gaye to: Project Settings → Database → Reset database password")
     with t1:
         with st.form("biz"):
             co = st.text_input("Business / Company ka naam", db.get_setting("company"))
-            if db.gemini_key() and not db.get_setting("gemini_key"):
-                st.success("Gemini key Streamlit secrets se mil gayi ✅")
-            key = st.text_input("Gemini API Key", db.get_setting("gemini_key"), type="password",
-                                help="aistudio.google.com se free key milti hai")
             model = st.text_input("Gemini model", db.get_setting("gemini_model"),
                                   help="Default gemini-3.5-flash. Model na chale to app khud dusra model try karega.")
             if st.form_submit_button("Save", type="primary"):
-                db.set_setting("company", co); db.set_setting("gemini_key", key.strip())
+                db.set_setting("company", co)
                 db.set_setting("gemini_model", model.strip() or "gemini-3.5-flash")
                 st.success("Save ho gaya")
     with t2:

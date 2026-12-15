@@ -22,23 +22,79 @@ DEFAULT_INCOME_HEADS = [
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hisab.db")
 
 
+CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
+
+
+def load_local_config():
+    import json
+    try:
+        with open(CONFIG_PATH, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def save_local_config(**kw):
+    import json
+    cfg = load_local_config()
+    cfg.update({k: (v or "").strip() for k, v in kw.items()})
+    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, indent=2)
+
+
+def secret_source(name):
+    """Kahan se mila: 'secrets', 'app' ya ''"""
+    if os.environ.get(name):
+        return "secrets"
+    try:
+        import streamlit as st
+        if st.secrets.get(name):
+            return "secrets"
+    except Exception:
+        pass
+    return "app" if load_local_config().get(name) else ""
+
+
 def _secret(name):
     v = os.environ.get(name, "")
     if v:
         return v
     try:
         import streamlit as st
-        return str(st.secrets.get(name, "") or "")
+        v = str(st.secrets.get(name, "") or "")
+        if v:
+            return v
     except Exception:
-        return ""
+        pass
+    return str(load_local_config().get(name, "") or "")
 
 
-DATABASE_URL = _secret("DATABASE_URL")
-IS_PG = bool(DATABASE_URL)
-BACKEND = "Supabase (online)" if IS_PG else "SQLite (laptop)"
+DATABASE_URL = IS_PG = BACKEND = None
+
+
+def configure():
+    """Secrets / config.json padh kar database chunna (app me URL badalne par dobara chalayein)"""
+    global DATABASE_URL, IS_PG, BACKEND, _pg
+    DATABASE_URL = _secret("DATABASE_URL")
+    IS_PG = bool(DATABASE_URL)
+    BACKEND = "Supabase (online)" if IS_PG else "SQLite (laptop)"
+    _pg = None
+
+
+def test_pg(url):
+    """Supabase link sahi hai ya nahi -> (True/False, message)"""
+    try:
+        import psycopg2
+        kw = {} if ("sslmode" in url or "localhost" in url) else {"sslmode": "require"}
+        c = psycopg2.connect(url.strip(), connect_timeout=15, **kw)
+        c.close()
+        return True, "Supabase se connection ho gaya ✅"
+    except Exception as ex:
+        return False, f"Connection nahi hua: {str(ex).strip()[:250]}"
 
 _lock = threading.Lock()
 _pg = None
+configure()
 
 
 def _pg_conn():
